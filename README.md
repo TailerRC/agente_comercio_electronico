@@ -102,3 +102,50 @@ Todas las funciones retornan `str`, nunca propagan excepciones y manejan precios
 ```bash
 python -c "import tools_db as t; print(t.consultar_stock('ideapad')); print(t.consultar_stock('mouse')); print(t.consultar_stock('odyssey'))"
 ```
+
+---
+
+## Fase 2 — Agente Conversacional PixAI y Sistema RAG (Jerzy)
+
+### 1. Ingesta del Corpus Documental (`ingest.py`)
+Lee todos los archivos `.md` en `data/docs/` (48 fichas técnicas + 4 políticas: `garantias.md`, `devoluciones.md`, `envios_pagos.md`, `faq.md`), los segmenta por encabezados `##` (o por tamaño fijo de caracteres con `--modo fijo`), genera embeddings locales con `sentence-transformers` (`paraphrase-multilingual-MiniLM-L12-v2`) y los indexa en `chroma_db/` con metadatos `{"fuente", "categoria", "seccion"}`.
+
+```bash
+# Ingesta estándar (por secciones ##)
+python ingest.py
+
+# Opciones CLI para experimentos en local o Google Colab
+python ingest.py --modo secciones --sin-garantia-ref
+python ingest.py --modo fijo --chunk-size 600
+```
+
+### 2. Evaluación Cuantitativa del RAG (`evaluar_rag.py`)
+Evalúa la precisión de recuperación sobre las 24 preguntas etiquetadas de `data/eval_preguntas.json` mediante `rag.buscar_fuentes(pregunta, k=4)` calculando `Hit@1`, `Hit@3`, `Hit@4` y `MRR`:
+
+```bash
+python evaluar_rag.py
+```
+
+### 3. Ejecución del Agente Conversacional en Consola (`agent.py`)
+Configura las credenciales en `.env` (`LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` y opcionalmente `LLM_REASONING_EFFORT=low`) y ejecuta:
+
+```bash
+python agent.py
+```
+
+- Precarga el modelo RAG antes de iniciar la interacción para evitar latencia en la primera pregunta documental.
+- Convierte automáticamente marcas temporales UTC de SQLite al huso horario **America/Lima (UTC-5)** al presentar fechas de pedidos al usuario.
+- Comandos interactivos disponibles en consola: `/reset` (reinicia el historial de la sesión) y `/salir` (finaliza la ejecución).
+
+### 4. Contrato de Integración para Fase 3 (Alisson — `bot.py` y `tools_ext.py`)
+- **`agent.responder(chat_id: str | int, mensaje_usuario: str) -> str`**: Punto de entrada único para el bot de Telegram. Mantiene historial independiente en memoria por `chat_id` (ventana deslizante de hasta `16` mensajes preservando siempre el `system` prompt) y ejecuta hasta `5` iteraciones de tool-calling sin propagar excepciones.
+- **`agent.precargar_rag() -> bool`** *(opcional al inicio de `bot.py`)*: Precarga el modelo de embeddings y la colección de ChromaDB al arrancar el bot.
+- **`agent.limpiar_historial(chat_id: str | int) -> None`**: Permite implementar `/start` o `/reset` en Telegram.
+- **`agent.TOOLS` y `agent.FUNCS`**: Listas y diccionario centralizados en `agent.py` donde la Fase 3 puede registrar `tipo_de_cambio` y `enviar_correo` sin modificar la lógica del bucle ni los módulos de la Fase 1.
+
+### 5. Pruebas Automatizadas Completas (`pytest`)
+Incluye las 42 pruebas congeladas de la Fase 1 (`tests/test_tools_db.py`) más las pruebas unitarias offline de RAG (`tests/test_rag.py`) y del agente con mocks (`tests/test_agent.py`, sin consumo de créditos de API):
+
+```bash
+pytest -q
+```

@@ -1,0 +1,98 @@
+[
+  {
+    "pregunta": "¿Cuántos meses de garantía tienen las laptops y computadoras en PixelOrbe?",
+    "fuente_esperada": "garantias.md"
+  },
+  {
+    "pregunta": "¿Qué situaciones excluye o no cubre la garantía de PixelOrbe, como golpes o humedad?",
+    "fuente_esperada": "garantias.md"
+  },
+  {
+    "pregunta": "¿Cuál es el proceso paso a paso para hacer efectiva una garantía en PixelOrbe?",
+    "fuente_esperada": "garantias.md"
+  },
+  {
+    "pregunta": "¿Cuántos días calendario tengo para devolver un producto sellado por cambio de opinión?",
+    "fuente_esperada": "devoluciones.md"
+  },
+  {
+    "pregunta": "¿Puedo devolver un mouse o audífono que ya abrí si funciona correctamente?",
+    "fuente_esperada": "devoluciones.md"
+  },
+  {
+    "pregunta": "¿En cuántos días hábiles se procesa el reembolso tras aprobarse una devolución?",
+    "fuente_esperada": "devoluciones.md"
+  },
+  {
+    "pregunta": "¿Cuánto demora el envío a Lima Metropolitana y a provincias del Perú?",
+    "fuente_esperada": "envios_pagos.md"
+  },
+  {
+    "pregunta": "¿A partir de qué monto en dólares el envío en Lima Metropolitana es gratuito?",
+    "fuente_esperada": "envios_pagos.md"
+  },
+  {
+    "pregunta": "¿Aceptan pagos con Yape, Plin o transferencia bancaria en BCP e Interbank?",
+    "fuente_esperada": "envios_pagos.md"
+  },
+  {
+    "pregunta": "¿Cuál es el horario de atención humana de asesores y el WhatsApp de soporte de PixelOrbe?",
+    "fuente_esperada": "faq.md"
+  },
+  {
+    "pregunta": "¿Qué datos necesito para solicitar boleta o factura electrónica autorizada por SUNAT?",
+    "fuente_esperada": "faq.md"
+  },
+  {
+    "pregunta": "¿Cómo accedo al Libro de Reclamaciones Virtual y cuál es el plazo máximo de respuesta?",
+    "fuente_esperada": "faq.md"
+  },
+  {
+    "pregunta": "¿Qué procesador, memoria RAM y almacenamiento SSD tiene la Laptop Lenovo IdeaPad 15?",
+    "fuente_esperada": "ficha_laptop_lenovo_ideapad_15.md"
+  },
+  {
+    "pregunta": "¿Qué tarjeta gráfica RTX y procesador Ryzen trae la Laptop Asus TUF Gaming?",
+    "fuente_esperada": "ficha_laptop_asus_tuf_gaming.md"
+  },
+  {
+    "pregunta": "¿Qué tasa de actualización en Hz y tiempo de respuesta tiene el Monitor Samsung Odyssey G3 24 pulgadas?",
+    "fuente_esperada": "ficha_monitor_samsung_odyssey_g3_24_pulgadas.md"
+  },
+  {
+    "pregunta": "¿Cuántos DPI, alcance inalámbrico y duración de batería tiene el Mouse Logitech M185?",
+    "fuente_esperada": "ficha_mouse_logitech_m185.md"
+  },
+  {
+    "pregunta": "¿Cuál es la velocidad de lectura y escritura del Disco SSD Kingston 1TB SATA?",
+    "fuente_esperada": "ficha_disco_ssd_kingston_1tb.md"
+  },
+  {
+    "pregunta": "¿Cuántas horas de batería y qué tecnología multipunto ofrecen los Audífonos Sony WH-CH520?",
+    "fuente_esperada": "ficha_audifonos_sony_wh_ch520.md"
+  },
+  {
+    "pregunta": "¿El Parlante JBL Flip 6 tiene certificación IP67 resistente al agua y PartyBoost?",
+    "fuente_esperada": "ficha_parlante_jbl_flip_6.md"
+  },
+  {
+    "pregunta": "¿Qué capacidad SSD y soporte de video 4K 120Hz tiene la Consola PlayStation 5 Digital Pro 2TB?",
+    "fuente_esperada": "ficha_consola_playstation_5_digital_pro_2tb.md"
+  },
+  {
+    "pregunta": "¿Qué chip Bionic, cámara de 48 MP y puerto USB-C incluye el iPhone 15 128GB?",
+    "fuente_esperada": "ficha_iphone_15_128gb.md"
+  },
+  {
+    "pregunta": "¿Qué cámara frontal dual y carga rápida SuperCharge tiene el Smartphone Nova 10 Pro?",
+    "fuente_esperada": "ficha_smartphone_nova_10_pro.md"
+  },
+  {
+    "pregunta": "¿El Reloj inteligente GTS7 Pro resiste 5 ATM para natación y cuántos modos deportivos tiene?",
+    "fuente_esperada": "ficha_reloj_inteligente_gts7_pro.md"
+  },
+  {
+    "pregunta": "¿Cuántos días de autonomía y qué pantalla AMOLED ofrece la Smartband Xiaomi Band 8?",
+    "fuente_esperada": "ficha_smartband_xiaomi_band_8.md"
+  }
+]

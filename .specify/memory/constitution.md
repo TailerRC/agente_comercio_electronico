@@ -1,18 +1,13 @@
 <!--
 Sync Impact Report:
-- Version change: Unratified Draft (template placeholders) → 1.0.0
+- Version change: 1.0.0 → 1.1.0
 - Ratification Date: 2026-11-16
-- Principles Established:
-  * I. Seguridad Absoluta y Gestión Estricta de Secretos (Reglas 1-3)
-  * II. Estabilidad de Contratos entre Módulos e Interfaces Robustas (Reglas 4-7)
-  * III. Comportamiento Fidedigno, Transparencia y Anclaje del Agente (Reglas 8-11)
-  * IV. Calidad Verificada, Relevos Secuenciales y Trabajo en Equipo (Reglas 12-17)
-  * V. Código Limpio, Documentación Original y Dominio Técnico Compartido (Reglas 18-20)
+- Last Amended Date: 2026-11-30
+- Modified Principles: Ninguno (todas las reglas y principios existentes de la Fase 1 permanecen intactos).
 - Added Sections:
-  * Estructura de Relevos y Responsabilidades por Integrante
-  * Estándares de Flujo de Trabajo, Pruebas y Control de Cambios
-- Removed Sections: Ninguna (plantilla base poblada y ratificada por primera vez).
-- Follow-up TODOs: Ninguno (todos los tokens de plantilla fueron completados con directrices concretas).
+  * Enmienda Fase 2 - Agente Conversacional y RAG (Jerzy) (4 reglas obligatorias para PixAI / PixelOrbe, anclaje SQLite + RAG, confirmación explícita de pedidos e intangibilidad de archivos de Fase 1).
+- Removed Sections: Ninguna.
+- Follow-up TODOs: Ninguno.
 -->
 
 # PixelOrbe Constitution
@@ -90,6 +85,15 @@ El flujo de trabajo se divide en tres fases secuenciales de relevo:
   - Los commits deben usar prefijos convencionales: `feat:` para nuevas capacidades, `test:` para adición de pruebas, `docs:` para documentación, `chore:` para dependencias y configuración.
 - **Gestión de fallos**: Toda incidencia detectada en código ajeno se reporta en un GitHub Issue con pasos de reproducción; el autor original es el único autorizado para aplicar la corrección correspondiente.
 
+## Enmienda Fase 2 - Agente Conversacional y RAG (Jerzy)
+
+Las siguientes reglas son obligatorias para el desarrollo e integración del agente conversacional y el subsistema RAG en la Fase 2, manteniendo intactas todas las reglas de la Fase 1:
+
+1. **Identidad y tono del asistente**: El asistente virtual DEBE llamarse **PixAI** (definido en la variable `NOMBRE_AGENTE`) y atender en español de forma clara y amable para la tienda **PixelOrbe** (definida en la variable `NOMBRE_TIENDA`).
+2. **Prohibición de invención y fuentes de verdad**: Queda terminantemente PROHIBIDO inventar precios, stock, especificaciones o políticas. Todo dato dinámico DEBE consultarse mediante las tools SQLite y toda política o ficha técnica mediante RAG.
+3. **Confirmación explícita previa al registro de pedidos**: Antes de llamar a `registrar_pedido`, el agente SIEMPRE DEBE pedir confirmación explícita al cliente mostrando el resumen completo (cliente, producto, cantidad, precio unitario y total) y esperar su respuesta afirmativa.
+4. **Protección e intangibilidad de la Fase 1**: Ningún archivo de la Fase 1 (`database.py`, `init_db.py`, `tools_db.py`, `generar_fichas.py`, `tests/` de Rodrigo ni `specs/001-capa-datos-pixelorbe/`) DEBE modificarse ni romperse.
+
 ## Governance
 
 - **Supremacía Constitucional**: Este documento de constitución gobierna todos los procesos técnicos, de arquitectura y de colaboración del proyecto PixelOrbe. Prevalece sobre cualquier acuerdo informal o convención individual no documentada.
@@ -100,4 +104,4 @@ El flujo de trabajo se divide en tres fases secuenciales de relevo:
   - `PATCH` (0.0.X): Correcciones ortográficas, precisiones de redacción o aclaraciones no semánticas.
 - **Supervisión de Cumplimiento**: En cada relevo y antes de fusionar a la rama principal `main`, se revisará el cumplimiento de cada una de las 20 reglas estipuladas.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-16 | **Last Amended**: 2026-11-16
+**Version**: 1.1.0 | **Ratified**: 2026-11-16 | **Last Amended**: 2026-11-30
