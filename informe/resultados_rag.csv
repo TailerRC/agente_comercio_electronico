@@ -1,0 +1,4 @@
+,Hit@1,Hit@3,Hit@5,MRR
+A: chunking por secciones,0.917,0.917,0.917,0.917
+B: chunking tamaño fijo,0.875,0.958,1.0,0.92
+C: secciones sin garantía ref.,0.917,0.917,0.917,0.917
