@@ -80,6 +80,9 @@ def test_system_prompt_cumple_reglas_fase_2(monkeypatch):
     assert "NUNCA afirmes que se envió un correo" not in prompt_con_correo
     assert "pendiente_pago" in prompt_con_correo
     assert "tipo_de_cambio" in prompt_con_correo
+    assert "1 USD = X PEN" in prompt_con_correo
+    assert "S/" in prompt_con_correo
+    assert "referencial" in prompt_con_correo
 
     monkeypatch.delitem(agent.FUNCS, "enviar_correo", raising=False)
     prompt_sin_correo = agent.construir_system_prompt()

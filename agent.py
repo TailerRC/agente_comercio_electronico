@@ -260,8 +260,9 @@ def construir_system_prompt() -> str:
     else:
         nota_correo = (
             "\n6. Cuando el usuario solicite un precio en soles (PEN), consulta primero el precio "
-            "oficial en USD con consultar_precio y luego llama a tipo_de_cambio; informa siempre "
-            "el precio oficial en USD, la tasa aplicada y el monto referencial en PEN.\n"
+            "oficial en USD con consultar_precio y luego llama a tipo_de_cambio; muestra siempre "
+            "el precio oficial en USD, la tasa aplicada con el formato 1 USD = X PEN, el monto "
+            "convertido con el símbolo S/ X y la aclaración explícita de que es un monto referencial.\n"
             "7. Tras un registrar_pedido exitoso, el sistema envía automáticamente el correo de "
             "confirmación con estado pendiente_pago y total en USD e incluye su resultado en la "
             "salida de la herramienta; confirma el número de pedido, estado pendiente_pago, total "
