@@ -149,3 +149,60 @@ Incluye las 42 pruebas congeladas de la Fase 1 (`tests/test_tools_db.py`) más l
 ```bash
 pytest -q
 ```
+
+---
+
+## Fase 3 — Servicios Externos y Bot de Telegram (Alisson)
+
+### 1. Capacidades Incorporadas en Fase 3
+- **Conversión referencial a PEN (`tools_ext.py`)**: mediante `tipo_de_cambio()`, consulta la tasa vigente desde `USD` hacia `PEN` (con timeout de 5 s y caché en memoria). Los precios oficiales se mantienen siempre en `USD` y el bot muestra la tasa aplicada (`1 USD = X PEN`) junto al equivalente referencial en `S/`.
+- **Correo de confirmación por SMTP STARTTLS (`tools_ext.py` y `agent.py`)**: tras completar exitosamente `registrar_pedido`, el agente envía automáticamente un correo de confirmación al cliente con el detalle de la orden, total en `USD` y estado `pendiente de pago` (o simula el envío si `ENVIAR_CORREO_REAL=0`).
+- **Bot de Telegram asíncrono (`bot.py`)**: conectado a `agent.responder` mediante `asyncio.to_thread`, con indicador de escritura (`typing`), partición automática de respuestas mayores a `4096` caracteres y manejo global de errores para responder siempre con claridad.
+
+### 2. Configuración Local (`.env`)
+Crea el archivo local `.env` copiando `.env.example` (`copy .env.example .env` en Windows o `cp .env.example .env` en Linux/macOS) y completa las variables únicamente dentro de `.env` (sin valores reales en el repositorio):
+
+- **`LLM_API_KEY`**: clave privada del proveedor LLM compatible con OpenAI.
+- **`LLM_BASE_URL`**: URL base del servicio LLM compatible con la API de OpenAI.
+- **`LLM_MODEL`**: identificador del modelo de lenguaje configurado.
+- **`TELEGRAM_TOKEN`**: token del bot entregado por `@BotFather` en Telegram.
+- **`SMTP_USER`**: cuenta remitente autorizada en el servidor SMTP.
+- **`SMTP_PASSWORD`**: credencial o contraseña de aplicación para autenticación SMTP.
+- **`SMTP_HOST`**: dirección del servidor SMTP (por ejemplo, `smtp.gmail.com`).
+- **`SMTP_PORT`**: puerto SMTP para cifrado `STARTTLS` (por ejemplo, `587`).
+- **`ENVIAR_CORREO_REAL`**: `1` para habilitar el envío real por SMTP; `0` para simular envíos sin conexión SMTP (recomendado en pruebas y Google Colab).
+
+### 3. Arranque desde Cero en Windows (PowerShell)
+
+```powershell
+.venv\Scripts\activate
+pip install -r requirements.txt
+python init_db.py --reset
+python ingest.py
+python bot.py
+```
+
+> **Advertencias operativas y de seguridad**:
+> - Ejecuta **únicamente una instancia del bot por token**; dos procesos activos con el mismo token generan conflictos de *polling*.
+> - **Nunca subas el archivo `.env`** ni compartas tokens, correos o contraseñas en capturas, logs o commits.
+> - Los eventos y errores del bot se registran en **logs rotativos en `logs/bot.log`** (excluido de Git en `.gitignore`).
+
+### 4. Comandos Disponibles en Telegram
+- **`/start`**: reinicia el historial de la sesión actual y presenta a **PixAI**.
+- **`/ayuda`**: muestra las funciones disponibles del asistente y ejemplos de consulta.
+- **`/pedidos <correo>`**: valida que se proporcione un correo con formato válido y consulta el historial de pedidos en hora de Perú (`UTC-5`) sin bloquear el bot.
+
+### 5. Ejecución de Pruebas (Estándar y E2E)
+- **Suite unitaria estándar (sin consumo de LLM, sin modificar la BD y sin correos reales; omite las 7 pruebas E2E por defecto)**:
+
+```powershell
+python -m pytest -q
+```
+
+- **Pruebas End-to-End explícitas (`tests/test_e2e.py`, 7 escenarios)**:
+
+```powershell
+$env:EJECUTAR_E2E='1'; python -m pytest tests/test_e2e.py -q
+```
+
+> Las pruebas E2E utilizan el **LLM real** configurado en `.env`, **pueden modificar la base de datos** (`data/tienda.db`, por ejemplo al registrar un pedido de prueba y descontar stock) y fuerzan **`ENVIAR_CORREO_REAL=0`** para no enviar correos reales.
