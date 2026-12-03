@@ -14,6 +14,7 @@ from openai import BadRequestError, OpenAI
 import rag
 from rag import buscar_documentos
 from tools_db import consultar_precio, consultar_stock, listar_pedidos, registrar_pedido
+from tools_ext import enviar_correo, tipo_de_cambio
 
 load_dotenv()
 
@@ -37,7 +38,6 @@ except Exception:
 _PATRON_FECHA_SQLITE = re.compile(r"\b(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\b(?!\s*\(UTC-5\))")
 
 # Registro centralizado de herramientas para el LLM.
-# En Fase 3 se añadirán aquí tipo_de_cambio y enviar_correo sin modificar el bucle principal.
 TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -153,6 +153,54 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "tipo_de_cambio",
+            "description": (
+                "Consulta la tasa de cambio referencial vigente desde dólares estadounidenses (USD) "
+                "hacia otra moneda (por defecto PEN - soles peruanos)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "moneda_destino": {
+                        "type": "string",
+                        "description": "Código ISO de la moneda destino (por defecto 'PEN').",
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "enviar_correo",
+            "description": (
+                "Envía un correo electrónico transaccional al cliente mediante SMTP STARTTLS. "
+                "Se utiliza automáticamente tras registrar un pedido o para notificaciones solicitadas."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "destinatario": {
+                        "type": "string",
+                        "description": "Correo electrónico válido del destinatario.",
+                    },
+                    "asunto": {
+                        "type": "string",
+                        "description": "Asunto del correo electrónico.",
+                    },
+                    "cuerpo": {
+                        "type": "string",
+                        "description": "Contenido del correo electrónico en español.",
+                    },
+                },
+                "required": ["destinatario", "asunto", "cuerpo"],
+            },
+        },
+    },
 ]
 
 FUNCS: dict[str, Callable[..., str]] = {
@@ -161,6 +209,8 @@ FUNCS: dict[str, Callable[..., str]] = {
     "registrar_pedido": registrar_pedido,
     "listar_pedidos": listar_pedidos,
     "buscar_documentos": buscar_documentos,
+    "tipo_de_cambio": tipo_de_cambio,
+    "enviar_correo": enviar_correo,
 }
 
 HISTORIAL: dict[str, list[dict[str, Any]]] = {}
@@ -206,6 +256,16 @@ def construir_system_prompt() -> str:
             "confirma el número de pedido, estado pendiente de pago y total en USD "
             "directamente por este chat y orienta con los métodos de pago y canales "
             "oficiales recuperados de la documentación."
+        )
+    else:
+        nota_correo = (
+            "\n6. Cuando el usuario solicite un precio en soles (PEN), consulta primero el precio "
+            "oficial en USD con consultar_precio y luego llama a tipo_de_cambio; informa siempre "
+            "el precio oficial en USD, la tasa aplicada y el monto referencial en PEN.\n"
+            "7. Tras un registrar_pedido exitoso, el sistema envía automáticamente el correo de "
+            "confirmación con estado pendiente_pago y total en USD e incluye su resultado en la "
+            "salida de la herramienta; confirma el número de pedido, estado pendiente_pago, total "
+            "en USD e informa claramente si el correo fue enviado, simulado o si presentó algún fallo."
         )
 
     return (
@@ -302,6 +362,75 @@ def _serializar_mensaje_asistente(mensaje: Any) -> dict[str, Any]:
     return datos
 
 
+def _extraer_datos_pedido_exitoso(salida_tool: str) -> dict[str, str] | None:
+    """Extrae id, producto, cantidad y total en USD desde la salida exitosa de registrar_pedido."""
+    if not isinstance(salida_tool, str) or not salida_tool.startswith("Pedido registrado correctamente."):
+        return None
+
+    coinc_id = re.search(r"^- Id del pedido:\s*(\d+)\b", salida_tool, re.MULTILINE)
+    coinc_prod = re.search(r"^- Producto:\s*(.+?)\s*\(id\s+\d+\)", salida_tool, re.MULTILINE)
+    coinc_cant = re.search(r"^- Cantidad:\s*(\d+)\b", salida_tool, re.MULTILINE)
+    coinc_total = re.search(r"^- Total:\s*(USD\s+[\d,]+\.\d{2})", salida_tool, re.MULTILINE)
+    if not (coinc_id and coinc_prod and coinc_cant and coinc_total):
+        return None
+
+    return {
+        "id_pedido": coinc_id.group(1),
+        "producto": coinc_prod.group(1).strip(),
+        "cantidad": coinc_cant.group(1),
+        "total_usd": coinc_total.group(1).strip(),
+    }
+
+
+def _orquestar_correo_pedido(
+    nombre_tool: str,
+    argumentos_raw: str | None,
+    salida_tool: str,
+) -> str:
+    """Dispara enviar_correo automáticamente tras un registrar_pedido exitoso."""
+    if nombre_tool != "registrar_pedido" or "enviar_correo" not in FUNCS:
+        return salida_tool
+
+    datos_pedido = _extraer_datos_pedido_exitoso(salida_tool)
+    if datos_pedido is None:
+        return salida_tool
+
+    try:
+        argumentos = json.loads(argumentos_raw) if argumentos_raw else {}
+    except json.JSONDecodeError:
+        argumentos = {}
+
+    if not isinstance(argumentos, dict):
+        argumentos = {}
+
+    email = str(argumentos.get("email") or "").strip()
+    cliente = str(argumentos.get("cliente") or "Cliente").strip() or "Cliente"
+
+    asunto = f"Confirmación de pedido #{datos_pedido['id_pedido']} - {NOMBRE_TIENDA}"
+    cuerpo = (
+        f"Hola {cliente},\n\n"
+        f"Tu pedido en {NOMBRE_TIENDA} fue registrado correctamente.\n"
+        f"- Número de pedido: #{datos_pedido['id_pedido']}\n"
+        f"- Producto: {datos_pedido['producto']}\n"
+        f"- Cantidad: {datos_pedido['cantidad']}\n"
+        f"- Total oficial: {datos_pedido['total_usd']}\n"
+        "- Estado: pendiente_pago\n\n"
+        "Gracias por comprar en PixelOrbe."
+    )
+
+    try:
+        resultado_correo = str(
+            FUNCS["enviar_correo"](destinatario=email, asunto=asunto, cuerpo=cuerpo)
+        )
+    except Exception as exc:
+        resultado_correo = (
+            f"No se pudo enviar el correo de confirmación ({type(exc).__name__}), "
+            "pero el pedido quedó registrado correctamente."
+        )
+
+    return f"{salida_tool}\n\nResultado del correo de confirmación: {resultado_correo}"
+
+
 def _ejecutar_tool(nombre: str, argumentos_raw: str | None) -> str:
     """Ejecuta de forma segura una herramienta registrada en FUNCS y retorna siempre str."""
     funcion = FUNCS.get(nombre)
@@ -389,6 +518,11 @@ def responder(chat_id: str | int, mensaje_usuario: str) -> str:
 
             for tc in tool_calls:
                 salida_tool = _ejecutar_tool(tc.function.name, tc.function.arguments)
+                salida_tool = _orquestar_correo_pedido(
+                    tc.function.name,
+                    tc.function.arguments,
+                    salida_tool,
+                )
                 mensajes_turno.append(
                     {
                         "role": "tool",
