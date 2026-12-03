@@ -78,7 +78,8 @@ def test_system_prompt_cumple_reglas_fase_2(monkeypatch):
     assert "precio unitario" in prompt_con_correo
     assert "registrar_pedido" in prompt_con_correo
     assert "NUNCA afirmes que se envió un correo" not in prompt_con_correo
-    assert "pendiente_pago" in prompt_con_correo
+    assert "pendiente de pago" in prompt_con_correo
+    assert "pendiente_pago" not in prompt_con_correo
     assert "tipo_de_cambio" in prompt_con_correo
     assert "1 USD = X PEN" in prompt_con_correo
     assert "S/" in prompt_con_correo
@@ -337,7 +338,10 @@ def test_orquestacion_correo_automatico_tras_pedido_exitoso(monkeypatch):
     assert "Mouse Logitech M185" in correo["cuerpo"]
     assert "2" in correo["cuerpo"]
     assert "USD 29.00" in correo["cuerpo"]
-    assert "pendiente_pago" in correo["cuerpo"]
+    assert "Estado: pendiente de pago" in correo["cuerpo"]
+    assert "pendiente_pago" not in correo["cuerpo"]
+    assert "pendiente de pago" in salida
+    assert "pendiente_pago" not in salida
 
     mensajes_segunda_llamada = cliente.llamadas[1]["messages"]
     tool_msg = next(m for m in mensajes_segunda_llamada if m["role"] == "tool")

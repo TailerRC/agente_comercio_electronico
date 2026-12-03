@@ -264,9 +264,10 @@ def construir_system_prompt() -> str:
             "el precio oficial en USD, la tasa aplicada con el formato 1 USD = X PEN, el monto "
             "convertido con el símbolo S/ X y la aclaración explícita de que es un monto referencial.\n"
             "7. Tras un registrar_pedido exitoso, el sistema envía automáticamente el correo de "
-            "confirmación con estado pendiente_pago y total en USD e incluye su resultado en la "
-            "salida de la herramienta; confirma el número de pedido, estado pendiente_pago, total "
-            "en USD e informa claramente si el correo fue enviado, simulado o si presentó algún fallo."
+            "confirmación con estado pendiente de pago y total en USD e incluye su resultado en la "
+            "salida de la herramienta; confirma al cliente el número de pedido, estado pendiente de pago "
+            "(siempre sin guion bajo), total en USD e informa claramente si el correo fue enviado, "
+            "simulado o si presentó algún fallo."
         )
 
     return (
@@ -415,7 +416,7 @@ def _orquestar_correo_pedido(
         f"- Producto: {datos_pedido['producto']}\n"
         f"- Cantidad: {datos_pedido['cantidad']}\n"
         f"- Total oficial: {datos_pedido['total_usd']}\n"
-        "- Estado: pendiente_pago\n\n"
+        "- Estado: pendiente de pago\n\n"
         "Gracias por comprar en PixelOrbe."
     )
 
@@ -509,6 +510,7 @@ def responder(chat_id: str | int, mensaje_usuario: str) -> str:
             tool_calls = getattr(mensaje, "tool_calls", None)
             if not tool_calls:
                 texto_final = (getattr(mensaje, "content", None) or "").strip()
+                texto_final = texto_final.replace("pendiente_pago", "pendiente de pago")
                 if not texto_final:
                     texto_final = (
                         "Disculpa, no logré generar una respuesta clara en este momento. "
