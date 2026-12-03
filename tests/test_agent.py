@@ -73,9 +73,15 @@ def test_system_prompt_cumple_reglas_fase_2(monkeypatch):
     assert agent.NOMBRE_AGENTE in prompt_con_correo
     assert agent.NOMBRE_TIENDA in prompt_con_correo
     assert "PROHIBIDO inventar" in prompt_con_correo
-    assert "[Fuente:" in prompt_con_correo
+    assert "[Fuente:" not in prompt_con_correo
+    assert "según la información de PixelOrbe" in prompt_con_correo
+    assert "PROHIBIDO usar Markdown visible" in prompt_con_correo
+    assert "no utilices **, *, `" in prompt_con_correo
+    assert "IDs internos de productos" in prompt_con_correo
     assert "confirmación explícita" in prompt_con_correo
     assert "precio unitario" in prompt_con_correo
+    for etiqueta in ("Producto", "Cantidad", "Precio unitario", "Total", "Cliente"):
+        assert etiqueta in prompt_con_correo
     assert "registrar_pedido" in prompt_con_correo
     assert "NUNCA afirmes que se envió un correo" not in prompt_con_correo
     assert "pendiente de pago" in prompt_con_correo
