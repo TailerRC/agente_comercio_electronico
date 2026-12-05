@@ -8,11 +8,19 @@ from pathlib import Path
 import re
 
 from dotenv import load_dotenv
-from telegram import Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
-from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
 
 import agent
+from generar_pdfs import DOCUMENTOS_LEGALES, RUTA_PDFS, generar_pdf_documento
 from tools_db import listar_pedidos
 
 load_dotenv()
@@ -151,7 +159,8 @@ async def comando_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             f"¡Hola! Soy {agent.NOMBRE_AGENTE}, el asistente virtual de {agent.NOMBRE_TIENDA}.\n\n"
             "Puedo ayudarte a consultar stock, precios oficiales en USD (con referencia en soles PEN), "
             "especificaciones técnicas, políticas de garantía o envío y registrar pedidos.\n\n"
-            "Usa /ayuda para ver ejemplos o /pedidos <correo> para revisar tus compras."
+            "Usa /ayuda para ver ejemplos, /legal para descargar nuestras políticas en PDF "
+            "o /pedidos <correo> para revisar tus compras."
         )
         await _enviar_respuesta_larga(update, bienvenida)
     except Exception as exc:
@@ -170,6 +179,7 @@ async def comando_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             "Comandos disponibles:\n"
             "- /start : Reinicia la conversación actual.\n"
             "- /ayuda : Muestra esta guía de uso.\n"
+            "- /legal : Descarga nuestros documentos legales y políticas en PDF.\n"
             "- /pedidos <correo> : Consulta tu historial de pedidos.\n\n"
             "Ejemplos de consultas que puedes escribirme:\n"
             "• \"¿Tienen stock de la Laptop Lenovo IdeaPad 15?\"\n"
@@ -256,6 +266,93 @@ async def manejar_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         )
 
 
+async def comando_legal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Muestra los documentos legales y políticas disponibles en PDF mediante botones."""
+    try:
+        if update.effective_message is None:
+            return
+
+        botones = [
+            [InlineKeyboardButton(spec.titulo_corto, callback_data=f"legal:{spec.clave}")]
+            for spec in DOCUMENTOS_LEGALES
+        ]
+        botones.append(
+            [InlineKeyboardButton("Descargar los 4 documentos PDF", callback_data="legal:todos")]
+        )
+        await update.effective_message.reply_text(
+            "Documentos oficiales y respaldo legal de PixelOrbe (PDF):\n"
+            "Selecciona el documento que deseas descargar:",
+            reply_markup=InlineKeyboardMarkup(botones),
+        )
+    except Exception as exc:
+        logger.exception("Error en comando /legal: %s", type(exc).__name__)
+        await _responder_error_seguro(
+            update,
+            "Disculpa, no pude mostrar los documentos legales en este momento.",
+        )
+
+
+async def manejar_callback_legal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Envía el o los PDFs legales seleccionados desde los botones de /legal."""
+    query = update.callback_query
+    if query is None:
+        return
+
+    try:
+        await query.answer()
+        mensaje = query.message
+        if mensaje is None:
+            return
+
+        datos = (query.data or "").removeprefix("legal:")
+        seleccionados = (
+            list(DOCUMENTOS_LEGALES)
+            if datos == "todos"
+            else [spec for spec in DOCUMENTOS_LEGALES if spec.clave == datos]
+        )
+        if not seleccionados:
+            await mensaje.reply_text("No encontré el documento solicitado. Usa /legal nuevamente.")
+            return
+
+        if update.effective_chat is not None:
+            await context.bot.send_chat_action(
+                chat_id=update.effective_chat.id,
+                action=ChatAction.UPLOAD_DOCUMENT,
+            )
+
+        for spec in seleccionados:
+            ruta_pdf = RUTA_PDFS / spec.archivo_pdf
+            if not ruta_pdf.exists():
+                ruta_pdf = await asyncio.to_thread(generar_pdf_documento, spec)
+            with ruta_pdf.open("rb") as archivo_pdf:
+                await mensaje.reply_document(
+                    document=archivo_pdf,
+                    filename=spec.archivo_pdf,
+                    caption=f"{spec.titulo_corto} ({spec.codigo}) — PixelOrbe",
+                )
+    except Exception as exc:
+        logger.exception("Error enviando PDF legal: %s", type(exc).__name__)
+        await _responder_error_seguro(
+            update,
+            "Ocurrió un inconveniente al enviar el documento PDF. Intenta nuevamente.",
+        )
+
+
+async def _registrar_comandos_menu(aplicacion: Application) -> None:
+    """Registra los comandos visibles en el menú '/' de Telegram al iniciar el bot."""
+    try:
+        await aplicacion.bot.set_my_commands(
+            [
+                BotCommand("start", "Reinicia la conversación y presenta a PixAI"),
+                BotCommand("ayuda", "Muestra la guía de uso y ejemplos"),
+                BotCommand("legal", "Descarga políticas y respaldo legal en PDF"),
+                BotCommand("pedidos", "Consulta tus pedidos por correo"),
+            ]
+        )
+    except Exception as exc:
+        logger.warning("No se pudo registrar el menú de comandos en Telegram: %s", type(exc).__name__)
+
+
 def construir_aplicacion(token: str | None = None) -> Application:
     """Construye y configura la instancia Application de python-telegram-bot v20+."""
     configurar_logging()
@@ -263,10 +360,18 @@ def construir_aplicacion(token: str | None = None) -> Application:
     if not token_final:
         raise ValueError("Falta configurar TELEGRAM_TOKEN en el archivo .env.")
 
-    aplicacion = Application.builder().token(token_final).build()
+    aplicacion = (
+        Application.builder()
+        .token(token_final)
+        .post_init(_registrar_comandos_menu)
+        .build()
+    )
     aplicacion.add_handler(CommandHandler("start", comando_start))
     aplicacion.add_handler(CommandHandler("ayuda", comando_ayuda))
+    aplicacion.add_handler(CommandHandler("legal", comando_legal))
+    aplicacion.add_handler(CommandHandler("politicas", comando_legal))
     aplicacion.add_handler(CommandHandler("pedidos", comando_pedidos))
+    aplicacion.add_handler(CallbackQueryHandler(manejar_callback_legal, pattern=r"^legal:"))
     aplicacion.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, manejar_mensaje_texto))
     aplicacion.add_error_handler(manejar_error)
     return aplicacion

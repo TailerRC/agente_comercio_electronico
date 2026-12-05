@@ -118,12 +118,23 @@ def _email_valido(email) -> bool:
 
 
 def _buscar_productos(con: sqlite3.Connection, texto) -> list:
-    """Busca productos activos comparando texto normalizado en Python.
+    """Busca productos activos por ID numérico exacto o comparando texto normalizado en Python.
 
     LIKE de SQLite no ignora tildes, por eso se compara aquí sobre los 48 productos.
     Si el texto coincide exactamente con un nombre, devuelve solo ese producto.
     Si no, devuelve los productos cuyo nombre contiene todas las palabras buscadas.
     """
+    producto_id = _a_entero(texto)
+    if producto_id is not None and producto_id > 0:
+        por_id = con.execute(
+            """SELECT p.id, p.nombre, c.nombre AS categoria, p.precio_usd, p.stock
+               FROM productos p JOIN categorias c ON c.id = p.categoria_id
+               WHERE p.activo = 1 AND p.id = ?""",
+            (producto_id,),
+        ).fetchall()
+        if por_id:
+            return por_id
+
     consulta = _normalizar(texto)
     palabras = [
         p for p in consulta.split() if p not in PALABRAS_VACIAS and len(p) > 1

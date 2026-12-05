@@ -2,8 +2,10 @@
 
 from datetime import datetime
 from email.message import EmailMessage
+from html import escape
 import logging
 import os
+from pathlib import Path
 import re
 import smtplib
 import time
@@ -19,6 +21,8 @@ URL_TIPO_CAMBIO = "https://open.er-api.com/v6/latest/USD"
 TIMEOUT_API_SEGUNDOS = 5
 TIMEOUT_SMTP_SEGUNDOS = 10
 CACHE_TTL_SEGUNDOS = 3600
+RUTA_LOGO = Path(__file__).resolve().parent / "assets" / "logo_pixelorbe.jpg"
+CID_LOGO = "logo_pixelorbe"
 
 _PATRON_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -103,17 +107,168 @@ def tipo_de_cambio(moneda_destino: str = "PEN") -> str:
         )
 
 
-def _construir_mensaje_correo(remitente: str, destinatario: str, asunto: str, cuerpo: str) -> EmailMessage:
-    """Construye un objeto EmailMessage en UTF-8 listo para enviarse vía SMTP."""
+def construir_html_confirmacion_pedido(
+    cliente: str,
+    id_pedido: str | int,
+    producto: str,
+    cantidad: str | int,
+    total_usd: str,
+    nombre_tienda: str = "PixelOrbe",
+    con_logo: bool = True,
+) -> str:
+    """Genera una plantilla HTML corporativa para la confirmación de pedido de PixelOrbe."""
+    bloque_logo = (
+        f'<img src="cid:{CID_LOGO}" alt="{escape(nombre_tienda)}" '
+        'width="190" style="display:block;max-width:190px;height:auto;border:0;" />'
+        if con_logo
+        else f'<span style="font-size:22px;font-weight:700;color:#0D2545;">{escape(nombre_tienda)}</span>'
+    )
+
+    return f"""\
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Confirmación de pedido #{escape(str(id_pedido))} - {escape(nombre_tienda)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F1F5F9;font-family:Arial,Helvetica,sans-serif;color:#1F2937;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F1F5F9;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:10px;overflow:hidden;border:1px solid #E2E8F0;">
+          <!-- Encabezado con logo -->
+          <tr>
+            <td style="background-color:#FFFFFF;padding:20px 28px;border-bottom:3px solid #00B4E6;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" valign="middle">{bloque_logo}</td>
+                  <td align="right" valign="middle" style="font-size:12px;color:#0D2545;font-weight:700;letter-spacing:0.6px;">
+                    ORDEN #{escape(str(id_pedido))}<br />
+                    <span style="font-weight:400;color:#64748B;">Comercio Electrónico</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Banner de estado -->
+          <tr>
+            <td style="background-color:#0D2545;padding:18px 28px;color:#FFFFFF;">
+              <h1 style="margin:0;font-size:20px;line-height:1.3;font-weight:700;color:#FFFFFF;">
+                ¡Gracias por tu pedido, {escape(cliente)}!
+              </h1>
+              <p style="margin:6px 0 0 0;font-size:13px;line-height:1.5;color:#CBD5E1;">
+                Hemos registrado tu solicitud en {escape(nombre_tienda)} y reservado temporalmente tu stock.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Detalle del pedido -->
+          <tr>
+            <td style="padding:24px 28px 16px 28px;">
+              <p style="margin:0 0 12px 0;font-size:14px;font-weight:700;color:#0D2545;text-transform:uppercase;letter-spacing:0.4px;">
+                Resumen del pedido
+              </p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;border:1px solid #CBD5E1;border-radius:6px;">
+                <tr style="background-color:#EEF8FC;">
+                  <td style="padding:10px 14px;font-size:13px;color:#0D2545;font-weight:700;border-bottom:1px solid #CBD5E1;">Número de pedido</td>
+                  <td align="right" style="padding:10px 14px;font-size:13px;color:#0D2545;font-weight:700;border-bottom:1px solid #CBD5E1;">#{escape(str(id_pedido))}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 14px;font-size:13px;color:#475569;border-bottom:1px solid #E2E8F0;">Producto</td>
+                  <td align="right" style="padding:10px 14px;font-size:13px;color:#1F2937;font-weight:600;border-bottom:1px solid #E2E8F0;">{escape(str(producto))}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 14px;font-size:13px;color:#475569;border-bottom:1px solid #E2E8F0;">Cantidad</td>
+                  <td align="right" style="padding:10px 14px;font-size:13px;color:#1F2937;font-weight:600;border-bottom:1px solid #E2E8F0;">{escape(str(cantidad))} unidad(es)</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 14px;font-size:13px;color:#475569;border-bottom:1px solid #E2E8F0;">Total oficial</td>
+                  <td align="right" style="padding:10px 14px;font-size:15px;color:#0D2545;font-weight:700;border-bottom:1px solid #E2E8F0;">{escape(str(total_usd))}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 14px;font-size:13px;color:#475569;">Estado actual</td>
+                  <td align="right" style="padding:10px 14px;font-size:13px;">
+                    <span style="display:inline-block;padding:3px 10px;background-color:#FEF3C7;color:#92400E;border-radius:12px;font-weight:700;font-size:12px;">
+                      Pendiente de pago
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Instrucciones de pago -->
+          <tr>
+            <td style="padding:8px 28px 22px 28px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#EEF8FC;border-left:4px solid #00B4E6;border-radius:4px;">
+                <tr>
+                  <td style="padding:14px 16px;font-size:13px;line-height:1.55;color:#1F2937;">
+                    <strong style="color:#0D2545;">Siguientes pasos para completar tu compra:</strong><br />
+                    • Puedes abonar en <strong>USD</strong> o su equivalente en <strong>PEN</strong> al tipo de cambio referencial del día.<br />
+                    • Medios disponibles: transferencia bancaria (<strong>BCP, Interbank, BBVA, Scotiabank</strong>), tarjetas (<strong>Visa, Mastercard, Amex</strong>) o <strong>Yape / Plin</strong>.<br />
+                    • Envía tu constancia de pago indicando el número de orden <strong>#{escape(str(id_pedido))}</strong> a <a href="mailto:soporte@pixelorbe.pe" style="color:#0D2545;font-weight:700;text-decoration:none;">soporte@pixelorbe.pe</a>.<br />
+                    • El stock se reserva durante <strong>24 horas</strong> desde el registro de la orden.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Pie corporativo -->
+          <tr>
+            <td style="background-color:#F8FAFC;padding:16px 28px;border-top:1px solid #E2E8F0;font-size:11.5px;line-height:1.5;color:#64748B;text-align:center;">
+              <strong style="color:#0D2545;">{escape(nombre_tienda)}</strong> · Tecnología y Electrónica en Perú<br />
+              Soporte y garantías: soporte@pixelorbe.pe · WhatsApp: +51 987 654 321<br />
+              Este correo es una constancia automática de tu registro de orden.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def _construir_mensaje_correo(
+    remitente: str,
+    destinatario: str,
+    asunto: str,
+    cuerpo: str,
+    cuerpo_html: str | None = None,
+    ruta_logo: Path | None = None,
+) -> EmailMessage:
+    """Construye un objeto EmailMessage en UTF-8 (texto plano o HTML con logo embebido)."""
     mensaje = EmailMessage()
     mensaje["From"] = remitente
     mensaje["To"] = destinatario
     mensaje["Subject"] = asunto
     mensaje.set_content(cuerpo, charset="utf-8")
+
+    if cuerpo_html:
+        mensaje.add_alternative(cuerpo_html, subtype="html", charset="utf-8")
+        if ruta_logo is not None and ruta_logo.exists():
+            parte_html = mensaje.get_payload()[-1]
+            parte_html.add_related(
+                ruta_logo.read_bytes(),
+                maintype="image",
+                subtype="jpeg",
+                cid=f"<{CID_LOGO}>",
+                filename=ruta_logo.name,
+            )
+
     return mensaje
 
 
-def enviar_correo(destinatario: str, asunto: str, cuerpo: str) -> str:
+def enviar_correo(
+    destinatario: str,
+    asunto: str,
+    cuerpo: str,
+    cuerpo_html: str | None = None,
+    adjuntar_logo: bool = False,
+) -> str:
     """Envía un correo electrónico por SMTP STARTTLS usando variables de entorno.
 
     Respeta `ENVIAR_CORREO_REAL=0` para simular envíos sin abrir conexión SMTP,
@@ -157,7 +312,15 @@ def enviar_correo(destinatario: str, asunto: str, cuerpo: str) -> str:
     except ValueError:
         return "El puerto SMTP configurado no es válido. No se pudo enviar el correo electrónico."
 
-    mensaje = _construir_mensaje_correo(smtp_user, destino_limpio, asunto_limpio, cuerpo_limpio)
+    ruta_logo = RUTA_LOGO if adjuntar_logo else None
+    mensaje = _construir_mensaje_correo(
+        smtp_user,
+        destino_limpio,
+        asunto_limpio,
+        cuerpo_limpio,
+        cuerpo_html=cuerpo_html,
+        ruta_logo=ruta_logo,
+    )
 
     try:
         with smtplib.SMTP(smtp_host, smtp_port, timeout=TIMEOUT_SMTP_SEGUNDOS) as servidor:

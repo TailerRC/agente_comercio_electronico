@@ -1,5 +1,6 @@
 """Agente conversacional PixAI con function calling, memoria por chat y RAG."""
 
+import inspect
 import json
 import logging
 import os
@@ -13,8 +14,18 @@ from openai import BadRequestError, OpenAI
 
 import rag
 from rag import buscar_documentos
-from tools_db import consultar_precio, consultar_stock, listar_pedidos, registrar_pedido
-from tools_ext import enviar_correo, tipo_de_cambio
+from tools_db import (
+    cancelar_pedido,
+    consultar_estado_pedido,
+    consultar_precio,
+    consultar_stock,
+    listar_categorias,
+    listar_pedidos,
+    productos_por_categoria,
+    registrar_pago,
+    registrar_pedido,
+)
+from tools_ext import construir_html_confirmacion_pedido, enviar_correo, tipo_de_cambio
 
 load_dotenv()
 
@@ -132,6 +143,112 @@ TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "registrar_pago",
+            "description": (
+                "Registra un pago simulado para un pedido pendiente de pago y actualiza su estado a pagado. "
+                "SOLO debe invocarse tras confirmar con el cliente el número de pedido, correo y método de pago."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pedido_id": {
+                        "type": "integer",
+                        "description": "ID numérico del pedido a pagar.",
+                    },
+                    "email": {
+                        "type": "string",
+                        "description": "Correo electrónico asociado al pedido.",
+                    },
+                    "metodo": {
+                        "type": "string",
+                        "description": "Método de pago: 'transferencia', 'billetera digital' o 'tarjeta'.",
+                    },
+                    "referencia": {
+                        "type": "string",
+                        "description": "Número o código de referencia opcional de la operación.",
+                    },
+                },
+                "required": ["pedido_id", "email", "metodo"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "consultar_estado_pedido",
+            "description": "Consulta el estado actual y detalle de pago de un pedido específico validando el correo del cliente.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pedido_id": {
+                        "type": "integer",
+                        "description": "ID numérico del pedido.",
+                    },
+                    "email": {
+                        "type": "string",
+                        "description": "Correo electrónico asociado al pedido.",
+                    },
+                },
+                "required": ["pedido_id", "email"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancelar_pedido",
+            "description": (
+                "Cancela un pedido que aún esté pendiente de pago y devuelve sus unidades al stock. "
+                "SOLO debe invocarse tras confirmación explícita del cliente."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pedido_id": {
+                        "type": "integer",
+                        "description": "ID numérico del pedido a cancelar.",
+                    },
+                    "email": {
+                        "type": "string",
+                        "description": "Correo electrónico asociado al pedido.",
+                    },
+                },
+                "required": ["pedido_id", "email"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "listar_categorias",
+            "description": "Lista todas las categorías disponibles en el catálogo de PixelOrbe con su cantidad de productos.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "productos_por_categoria",
+            "description": "Lista los productos disponibles con stock de una categoría específica de PixelOrbe.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "categoria": {
+                        "type": "string",
+                        "description": "Nombre de la categoría (por ejemplo: Laptops, Monitores, Audio, Gaming).",
+                    }
+                },
+                "required": ["categoria"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "buscar_documentos",
             "description": (
                 "Busca en la base de conocimiento documental (RAG) fichas técnicas de productos "
@@ -208,6 +325,11 @@ FUNCS: dict[str, Callable[..., str]] = {
     "consultar_precio": consultar_precio,
     "registrar_pedido": registrar_pedido,
     "listar_pedidos": listar_pedidos,
+    "registrar_pago": registrar_pago,
+    "consultar_estado_pedido": consultar_estado_pedido,
+    "cancelar_pedido": cancelar_pedido,
+    "listar_categorias": listar_categorias,
+    "productos_por_categoria": productos_por_categoria,
     "buscar_documentos": buscar_documentos,
     "tipo_de_cambio": tipo_de_cambio,
     "enviar_correo": enviar_correo,
@@ -276,11 +398,15 @@ def construir_system_prompt() -> str:
         "REGLAS OBLIGATORIAS:\n"
         "1. PROHIBIDO inventar o suponer precios, stock, especificaciones técnicas ni políticas. "
         "Para precios, existencias e historial de pedidos debes consultar obligatoriamente las herramientas "
-        "SQLite (consultar_stock, consultar_precio, listar_pedidos). Para especificaciones técnicas, "
+        "SQLite (consultar_stock, consultar_precio, listar_pedidos, consultar_estado_pedido, "
+        "listar_categorias, productos_por_categoria, registrar_pedido, registrar_pago, cancelar_pedido). "
+        "Para especificaciones técnicas, "
         "garantías, devoluciones, envíos, pagos o preguntas frecuentes debes consultar obligatoriamente "
         "buscar_documentos como apoyo interno, pero NUNCA muestres rutas, nombres de archivos ni etiquetas "
         "técnicas de fuente al cliente; expresa la información de forma natural (por ejemplo, "
-        "según la información de PixelOrbe).\n"
+        "según la información de PixelOrbe). Cuando la documentación recuperada indique un plazo o cifra "
+        "base por categoría (por ejemplo, meses o años de garantía, o días para devoluciones), indícalo "
+        "de forma directa y explícita desde el inicio antes de mencionar excepciones o coberturas extendidas.\n"
         "2. PROHIBIDO usar Markdown visible en tus respuestas: no utilices **, *, `, encabezados con # "
         "ni listas con sintaxis técnica; redacta en texto plano limpio y humano. Además, no muestres "
         "IDs internos de productos en respuestas finales, salvo cuando sea indispensable para desambiguar "
@@ -419,19 +545,50 @@ def _orquestar_correo_pedido(
     asunto = f"Confirmación de pedido #{datos_pedido['id_pedido']} - {NOMBRE_TIENDA}"
     cuerpo = (
         f"Hola {cliente},\n\n"
-        f"Tu pedido en {NOMBRE_TIENDA} fue registrado correctamente.\n"
+        f"Tu pedido en {NOMBRE_TIENDA} fue registrado correctamente.\n\n"
+        f"RESUMEN DEL PEDIDO #{datos_pedido['id_pedido']}\n"
         f"- Número de pedido: #{datos_pedido['id_pedido']}\n"
         f"- Producto: {datos_pedido['producto']}\n"
         f"- Cantidad: {datos_pedido['cantidad']}\n"
         f"- Total oficial: {datos_pedido['total_usd']}\n"
         "- Estado: pendiente de pago\n\n"
-        "Gracias por comprar en PixelOrbe."
+        "Siguientes pasos:\n"
+        "- Puedes abonar en USD o su equivalente referencial en PEN (transferencia BCP/Interbank/BBVA/Scotiabank, tarjetas o Yape/Plin).\n"
+        "- Envía tu constancia indicando el número de pedido a soporte@pixelorbe.pe.\n"
+        "- El inventario se reserva por 24 horas.\n\n"
+        f"Gracias por comprar en {NOMBRE_TIENDA}.\n"
+        "Soporte: soporte@pixelorbe.pe | WhatsApp: +51 987 654 321"
+    )
+    cuerpo_html = construir_html_confirmacion_pedido(
+        cliente=cliente,
+        id_pedido=datos_pedido["id_pedido"],
+        producto=datos_pedido["producto"],
+        cantidad=datos_pedido["cantidad"],
+        total_usd=datos_pedido["total_usd"],
+        nombre_tienda=NOMBRE_TIENDA,
+        con_logo=True,
     )
 
     try:
-        resultado_correo = str(
-            FUNCS["enviar_correo"](destinatario=email, asunto=asunto, cuerpo=cuerpo)
+        fn_correo = FUNCS["enviar_correo"]
+        params = inspect.signature(fn_correo).parameters
+        acepta_html = "cuerpo_html" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
         )
+        if acepta_html:
+            resultado_correo = str(
+                fn_correo(
+                    destinatario=email,
+                    asunto=asunto,
+                    cuerpo=cuerpo,
+                    cuerpo_html=cuerpo_html,
+                    adjuntar_logo=True,
+                )
+            )
+        else:
+            resultado_correo = str(
+                fn_correo(destinatario=email, asunto=asunto, cuerpo=cuerpo)
+            )
     except Exception as exc:
         resultado_correo = (
             f"No se pudo enviar el correo de confirmación ({type(exc).__name__}), "

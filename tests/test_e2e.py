@@ -53,7 +53,7 @@ def _consultar_estado_mouse_y_ultimo_pedido() -> tuple[int, int]:
 
 
 def test_e2e_garantias():
-    """Caso 1: Consulta RAG sobre garantía de laptops citando garantias.md.
+    """Caso 1: Consulta RAG sobre garantía de laptops según garantias.md.
 
     Ejecución: `$env:EJECUTAR_E2E='1'; python -m pytest tests/test_e2e.py -q`
     """
@@ -64,7 +64,7 @@ def test_e2e_garantias():
     assert isinstance(respuesta, str) and respuesta.strip()
     assert _contiene_alguna(respuesta, ("12", "año"))
     assert "garant" in respuesta.lower()
-    assert _contiene_alguna(respuesta, ("garantias.md", "fuente"))
+    assert ".md" not in respuesta.lower()
 
 
 def test_e2e_devoluciones():
@@ -79,7 +79,7 @@ def test_e2e_devoluciones():
     assert isinstance(respuesta, str) and respuesta.strip()
     assert "7" in respuesta
     assert _contiene_alguna(respuesta, ("sellad", "devol"))
-    assert _contiene_alguna(respuesta, ("devoluciones.md", "fuente"))
+    assert ".md" not in respuesta.lower()
 
 
 def test_e2e_stock_agotado():
