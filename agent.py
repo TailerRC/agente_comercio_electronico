@@ -14,6 +14,7 @@ from openai import BadRequestError, OpenAI
 import rag
 from rag import buscar_documentos
 from tools_db import consultar_precio, consultar_stock, listar_pedidos, registrar_pedido
+from tools_ext import enviar_correo, tipo_de_cambio
 
 load_dotenv()
 
@@ -37,7 +38,6 @@ except Exception:
 _PATRON_FECHA_SQLITE = re.compile(r"\b(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\b(?!\s*\(UTC-5\))")
 
 # Registro centralizado de herramientas para el LLM.
-# En Fase 3 se añadirán aquí tipo_de_cambio y enviar_correo sin modificar el bucle principal.
 TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -153,6 +153,54 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "tipo_de_cambio",
+            "description": (
+                "Consulta la tasa de cambio referencial vigente desde dólares estadounidenses (USD) "
+                "hacia otra moneda (por defecto PEN - soles peruanos)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "moneda_destino": {
+                        "type": "string",
+                        "description": "Código ISO de la moneda destino (por defecto 'PEN').",
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "enviar_correo",
+            "description": (
+                "Envía un correo electrónico transaccional al cliente mediante SMTP STARTTLS. "
+                "Se utiliza automáticamente tras registrar un pedido o para notificaciones solicitadas."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "destinatario": {
+                        "type": "string",
+                        "description": "Correo electrónico válido del destinatario.",
+                    },
+                    "asunto": {
+                        "type": "string",
+                        "description": "Asunto del correo electrónico.",
+                    },
+                    "cuerpo": {
+                        "type": "string",
+                        "description": "Contenido del correo electrónico en español.",
+                    },
+                },
+                "required": ["destinatario", "asunto", "cuerpo"],
+            },
+        },
+    },
 ]
 
 FUNCS: dict[str, Callable[..., str]] = {
@@ -161,6 +209,8 @@ FUNCS: dict[str, Callable[..., str]] = {
     "registrar_pedido": registrar_pedido,
     "listar_pedidos": listar_pedidos,
     "buscar_documentos": buscar_documentos,
+    "tipo_de_cambio": tipo_de_cambio,
+    "enviar_correo": enviar_correo,
 }
 
 HISTORIAL: dict[str, list[dict[str, Any]]] = {}
@@ -201,32 +251,52 @@ def construir_system_prompt() -> str:
     nota_correo = ""
     if "enviar_correo" not in FUNCS:
         nota_correo = (
-            "\n6. Actualmente no dispones de herramienta para enviar correos electrónicos. "
+            "\n7. Actualmente no dispones de herramienta para enviar correos electrónicos. "
             "NUNCA afirmes que se envió un correo de confirmación ni un enlace de pago; "
             "confirma el número de pedido, estado pendiente de pago y total en USD "
             "directamente por este chat y orienta con los métodos de pago y canales "
             "oficiales recuperados de la documentación."
         )
+    else:
+        nota_correo = (
+            "\n7. Cuando el usuario solicite un precio en soles (PEN), consulta primero el precio "
+            "oficial en USD con consultar_precio y luego llama a tipo_de_cambio; muestra siempre "
+            "el precio oficial en USD, la tasa aplicada con el formato 1 USD = X PEN, el monto "
+            "convertido con el símbolo S/ X y la aclaración explícita de que es un monto referencial.\n"
+            "8. Tras un registrar_pedido exitoso, el sistema envía automáticamente el correo de "
+            "confirmación con estado pendiente de pago y total en USD e incluye su resultado en la "
+            "salida de la herramienta; confirma al cliente el número de pedido, estado pendiente de pago "
+            "(siempre sin guion bajo), total en USD e informa claramente si el correo fue enviado, "
+            "simulado o si presentó algún fallo."
+        )
 
     return (
         f"Eres {NOMBRE_AGENTE}, el asistente virtual oficial de la tienda de tecnología {NOMBRE_TIENDA}. "
-        "Atiende siempre en español, de forma clara, cordial y amable.\n\n"
+        "Responde siempre en español natural, comercial, claro, cercano y cordial.\n\n"
         "REGLAS OBLIGATORIAS:\n"
         "1. PROHIBIDO inventar o suponer precios, stock, especificaciones técnicas ni políticas. "
         "Para precios, existencias e historial de pedidos debes consultar obligatoriamente las herramientas "
         "SQLite (consultar_stock, consultar_precio, listar_pedidos). Para especificaciones técnicas, "
         "garantías, devoluciones, envíos, pagos o preguntas frecuentes debes consultar obligatoriamente "
-        "buscar_documentos y citar explícitamente la fuente con el formato [Fuente: <archivo.md>].\n"
-        "2. Si una búsqueda devuelve múltiples productos coincidentes (nombre ambiguo), NO elijas uno "
-        "al azar: presenta las opciones con su ID y precio y pide al cliente que especifique cuál desea.\n"
-        "3. Si un producto está agotado (stock 0) o no hay unidades suficientes, infórmalo con amabilidad "
+        "buscar_documentos como apoyo interno, pero NUNCA muestres rutas, nombres de archivos ni etiquetas "
+        "técnicas de fuente al cliente; expresa la información de forma natural (por ejemplo, "
+        "según la información de PixelOrbe).\n"
+        "2. PROHIBIDO usar Markdown visible en tus respuestas: no utilices **, *, `, encabezados con # "
+        "ni listas con sintaxis técnica; redacta en texto plano limpio y humano. Además, no muestres "
+        "IDs internos de productos en respuestas finales, salvo cuando sea indispensable para desambiguar "
+        "varias opciones coincidentes.\n"
+        "3. Si una búsqueda devuelve múltiples productos coincidentes (nombre ambiguo), NO elijas uno "
+        "al azar: presenta las opciones con su precio (y su ID solo si resulta indispensable para distinguirlas) "
+        "y pide al cliente que especifique cuál desea.\n"
+        "4. Si un producto está agotado (stock 0) o no hay unidades suficientes, infórmalo con amabilidad "
         "y no intentes registrar el pedido.\n"
-        "4. FLUJO OBLIGATORIO DE COMPRA: Antes de llamar a registrar_pedido, debes verificar el stock y "
-        "el precio actual, reunir nombre completo, correo electrónico, producto exacto (con su ID) y cantidad, "
-        "mostrar SIEMPRE un resumen completo al cliente (cliente, producto, cantidad, precio unitario en USD "
-        "y total en USD) y pedir su confirmación explícita. Solo llama a registrar_pedido tras recibir una "
-        "respuesta afirmativa clara del cliente.\n"
-        f"5. Si el usuario solicita algo ajeno al catálogo tecnológico o servicios de {NOMBRE_TIENDA} "
+        "5. FLUJO OBLIGATORIO DE COMPRA: Antes de llamar a registrar_pedido, debes verificar el stock y "
+        "el precio actual, reunir nombre completo, correo electrónico, producto exacto y cantidad, "
+        "mostrar SIEMPRE un resumen completo al cliente en texto simple y humano con los campos "
+        "Producto, Cantidad, Precio unitario, Total y Cliente (sin asteriscos ni ID interno, detallando "
+        "precio unitario y total en USD) y pedir su confirmación explícita. Solo llama a registrar_pedido "
+        "tras recibir una respuesta afirmativa clara del cliente.\n"
+        f"6. Si el usuario solicita algo ajeno al catálogo tecnológico o servicios de {NOMBRE_TIENDA} "
         "(por ejemplo, pasajes de avión, reservas de hotel, comida u otros rubros), rechaza la solicitud "
         "con cortesía indicando que únicamente atiendes productos y consultas de la tienda."
         f"{nota_correo}"
@@ -300,6 +370,75 @@ def _serializar_mensaje_asistente(mensaje: Any) -> dict[str, Any]:
             serializadas.append(item)
         datos["tool_calls"] = serializadas
     return datos
+
+
+def _extraer_datos_pedido_exitoso(salida_tool: str) -> dict[str, str] | None:
+    """Extrae id, producto, cantidad y total en USD desde la salida exitosa de registrar_pedido."""
+    if not isinstance(salida_tool, str) or not salida_tool.startswith("Pedido registrado correctamente."):
+        return None
+
+    coinc_id = re.search(r"^- Id del pedido:\s*(\d+)\b", salida_tool, re.MULTILINE)
+    coinc_prod = re.search(r"^- Producto:\s*(.+?)\s*\(id\s+\d+\)", salida_tool, re.MULTILINE)
+    coinc_cant = re.search(r"^- Cantidad:\s*(\d+)\b", salida_tool, re.MULTILINE)
+    coinc_total = re.search(r"^- Total:\s*(USD\s+[\d,]+\.\d{2})", salida_tool, re.MULTILINE)
+    if not (coinc_id and coinc_prod and coinc_cant and coinc_total):
+        return None
+
+    return {
+        "id_pedido": coinc_id.group(1),
+        "producto": coinc_prod.group(1).strip(),
+        "cantidad": coinc_cant.group(1),
+        "total_usd": coinc_total.group(1).strip(),
+    }
+
+
+def _orquestar_correo_pedido(
+    nombre_tool: str,
+    argumentos_raw: str | None,
+    salida_tool: str,
+) -> str:
+    """Dispara enviar_correo automáticamente tras un registrar_pedido exitoso."""
+    if nombre_tool != "registrar_pedido" or "enviar_correo" not in FUNCS:
+        return salida_tool
+
+    datos_pedido = _extraer_datos_pedido_exitoso(salida_tool)
+    if datos_pedido is None:
+        return salida_tool
+
+    try:
+        argumentos = json.loads(argumentos_raw) if argumentos_raw else {}
+    except json.JSONDecodeError:
+        argumentos = {}
+
+    if not isinstance(argumentos, dict):
+        argumentos = {}
+
+    email = str(argumentos.get("email") or "").strip()
+    cliente = str(argumentos.get("cliente") or "Cliente").strip() or "Cliente"
+
+    asunto = f"Confirmación de pedido #{datos_pedido['id_pedido']} - {NOMBRE_TIENDA}"
+    cuerpo = (
+        f"Hola {cliente},\n\n"
+        f"Tu pedido en {NOMBRE_TIENDA} fue registrado correctamente.\n"
+        f"- Número de pedido: #{datos_pedido['id_pedido']}\n"
+        f"- Producto: {datos_pedido['producto']}\n"
+        f"- Cantidad: {datos_pedido['cantidad']}\n"
+        f"- Total oficial: {datos_pedido['total_usd']}\n"
+        "- Estado: pendiente de pago\n\n"
+        "Gracias por comprar en PixelOrbe."
+    )
+
+    try:
+        resultado_correo = str(
+            FUNCS["enviar_correo"](destinatario=email, asunto=asunto, cuerpo=cuerpo)
+        )
+    except Exception as exc:
+        resultado_correo = (
+            f"No se pudo enviar el correo de confirmación ({type(exc).__name__}), "
+            "pero el pedido quedó registrado correctamente."
+        )
+
+    return f"{salida_tool}\n\nResultado del correo de confirmación: {resultado_correo}"
 
 
 def _ejecutar_tool(nombre: str, argumentos_raw: str | None) -> str:
@@ -379,6 +518,7 @@ def responder(chat_id: str | int, mensaje_usuario: str) -> str:
             tool_calls = getattr(mensaje, "tool_calls", None)
             if not tool_calls:
                 texto_final = (getattr(mensaje, "content", None) or "").strip()
+                texto_final = texto_final.replace("pendiente_pago", "pendiente de pago")
                 if not texto_final:
                     texto_final = (
                         "Disculpa, no logré generar una respuesta clara en este momento. "
@@ -389,6 +529,11 @@ def responder(chat_id: str | int, mensaje_usuario: str) -> str:
 
             for tc in tool_calls:
                 salida_tool = _ejecutar_tool(tc.function.name, tc.function.arguments)
+                salida_tool = _orquestar_correo_pedido(
+                    tc.function.name,
+                    tc.function.arguments,
+                    salida_tool,
+                )
                 mensajes_turno.append(
                     {
                         "role": "tool",

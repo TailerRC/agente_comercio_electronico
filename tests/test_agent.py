@@ -46,6 +46,8 @@ def test_estructura_tools_y_funcs_centralizada():
         "registrar_pedido",
         "listar_pedidos",
         "buscar_documentos",
+        "tipo_de_cambio",
+        "enviar_correo",
     }
     assert set(nombres_tools) == esperados
     assert set(agent.FUNCS.keys()) == esperados
@@ -67,19 +69,31 @@ def test_estructura_tools_y_funcs_centralizada():
 
 
 def test_system_prompt_cumple_reglas_fase_2(monkeypatch):
-    prompt = agent.construir_system_prompt()
-    assert agent.NOMBRE_AGENTE in prompt
-    assert agent.NOMBRE_TIENDA in prompt
-    assert "PROHIBIDO inventar" in prompt
-    assert "[Fuente:" in prompt
-    assert "confirmación explícita" in prompt
-    assert "precio unitario" in prompt
-    assert "registrar_pedido" in prompt
-    assert "NUNCA afirmes que se envió un correo" in prompt
-
-    monkeypatch.setitem(agent.FUNCS, "enviar_correo", lambda **_kw: "ok")
     prompt_con_correo = agent.construir_system_prompt()
+    assert agent.NOMBRE_AGENTE in prompt_con_correo
+    assert agent.NOMBRE_TIENDA in prompt_con_correo
+    assert "PROHIBIDO inventar" in prompt_con_correo
+    assert "[Fuente:" not in prompt_con_correo
+    assert "según la información de PixelOrbe" in prompt_con_correo
+    assert "PROHIBIDO usar Markdown visible" in prompt_con_correo
+    assert "no utilices **, *, `" in prompt_con_correo
+    assert "IDs internos de productos" in prompt_con_correo
+    assert "confirmación explícita" in prompt_con_correo
+    assert "precio unitario" in prompt_con_correo
+    for etiqueta in ("Producto", "Cantidad", "Precio unitario", "Total", "Cliente"):
+        assert etiqueta in prompt_con_correo
+    assert "registrar_pedido" in prompt_con_correo
     assert "NUNCA afirmes que se envió un correo" not in prompt_con_correo
+    assert "pendiente de pago" in prompt_con_correo
+    assert "pendiente_pago" not in prompt_con_correo
+    assert "tipo_de_cambio" in prompt_con_correo
+    assert "1 USD = X PEN" in prompt_con_correo
+    assert "S/" in prompt_con_correo
+    assert "referencial" in prompt_con_correo
+
+    monkeypatch.delitem(agent.FUNCS, "enviar_correo", raising=False)
+    prompt_sin_correo = agent.construir_system_prompt()
+    assert "NUNCA afirmes que se envió un correo" in prompt_sin_correo
 
 
 def test_responder_y_aislamiento_por_chat_id(monkeypatch):
@@ -278,3 +292,108 @@ def test_serializacion_preserva_extra_content_en_tool_calls():
     msg_simple = SimpleNamespace(content=None, tool_calls=[tc_simple])
     serializado_simple = agent._serializar_mensaje_asistente(msg_simple)
     assert serializado_simple["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig_xyz"
+
+
+def test_orquestacion_correo_automatico_tras_pedido_exitoso(monkeypatch):
+    """Tras un registrar_pedido exitoso intenta enviar correo con los datos del pedido."""
+    agent.HISTORIAL.clear()
+    correos_enviados = []
+
+    def _registrar_mock(cliente, email, producto_id, cantidad):
+        return (
+            "Pedido registrado correctamente.\n"
+            "- Id del pedido: 42\n"
+            "- Producto: Mouse Logitech M185 (id 40)\n"
+            f"- Cantidad: {cantidad}\n"
+            "- Precio unitario: USD 14.50\n"
+            "- Total: USD 29.00\n"
+            "- Estado: pendiente de pago\n"
+            "Para completar la compra falta registrar el pago."
+        )
+
+    def _correo_mock(destinatario, asunto, cuerpo):
+        correos_enviados.append(
+            {"destinatario": destinatario, "asunto": asunto, "cuerpo": cuerpo}
+        )
+        return f"Envío de correo simulado para {destinatario}."
+
+    monkeypatch.setitem(agent.FUNCS, "registrar_pedido", _registrar_mock)
+    monkeypatch.setitem(agent.FUNCS, "enviar_correo", _correo_mock)
+
+    cliente = _cliente_falso(
+        [
+            _respuesta_tool(
+                "call_pedido",
+                "registrar_pedido",
+                '{"cliente": "Ana Torres", "email": "ana@ejemplo.com", "producto_id": 40, "cantidad": 2}',
+            ),
+            _respuesta_texto(
+                "Pedido #42 registrado en estado pendiente_pago por USD 29.00. Correo simulado."
+            ),
+        ]
+    )
+    monkeypatch.setattr(agent, "obtener_cliente_llm", lambda: cliente)
+
+    salida = agent.responder("chat_correo", "Sí, confirmo el pedido.")
+    assert "42" in salida
+    assert len(correos_enviados) == 1
+    correo = correos_enviados[0]
+    assert correo["destinatario"] == "ana@ejemplo.com"
+    assert "42" in correo["asunto"]
+    assert "PixelOrbe" in correo["asunto"] or "PixelOrbe" in correo["cuerpo"]
+    assert "Mouse Logitech M185" in correo["cuerpo"]
+    assert "2" in correo["cuerpo"]
+    assert "USD 29.00" in correo["cuerpo"]
+    assert "Estado: pendiente de pago" in correo["cuerpo"]
+    assert "pendiente_pago" not in correo["cuerpo"]
+    assert "pendiente de pago" in salida
+    assert "pendiente_pago" not in salida
+
+    mensajes_segunda_llamada = cliente.llamadas[1]["messages"]
+    tool_msg = next(m for m in mensajes_segunda_llamada if m["role"] == "tool")
+    assert "Resultado del correo de confirmación" in tool_msg["content"]
+    assert "Envío de correo simulado" in tool_msg["content"]
+
+
+def test_orquestacion_correo_fallido_mantiene_pedido_registrado(monkeypatch):
+    """Si enviar_correo falla tras un pedido exitoso, informa el fallo sin perder el pedido."""
+    agent.HISTORIAL.clear()
+
+    monkeypatch.setitem(
+        agent.FUNCS,
+        "registrar_pedido",
+        lambda **_kw: (
+            "Pedido registrado correctamente.\n"
+            "- Id del pedido: 55\n"
+            "- Producto: Teclado Redragon (id 12)\n"
+            "- Cantidad: 1\n"
+            "- Precio unitario: USD 45.00\n"
+            "- Total: USD 45.00\n"
+            "- Estado: pendiente de pago"
+        ),
+    )
+    monkeypatch.setitem(
+        agent.FUNCS,
+        "enviar_correo",
+        lambda **_kw: "No se pudo enviar el correo electrónico por un error del servidor SMTP.",
+    )
+
+    cliente = _cliente_falso(
+        [
+            _respuesta_tool(
+                "call_pedido_err",
+                "registrar_pedido",
+                '{"cliente": "Luis Paz", "email": "luis@ejemplo.com", "producto_id": 12, "cantidad": 1}',
+            ),
+            _respuesta_texto(
+                "Tu pedido #55 quedó registrado (pendiente_pago, USD 45.00), aunque el correo falló."
+            ),
+        ]
+    )
+    monkeypatch.setattr(agent, "obtener_cliente_llm", lambda: cliente)
+
+    salida = agent.responder("chat_correo_err", "Confirmo la compra.")
+    assert "55" in salida
+    tool_msg = next(m for m in cliente.llamadas[1]["messages"] if m["role"] == "tool")
+    assert "Pedido registrado correctamente." in tool_msg["content"]
+    assert "No se pudo enviar el correo electrónico" in tool_msg["content"]

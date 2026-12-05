@@ -1,11 +1,11 @@
 <!--
 Sync Impact Report:
-- Version change: 1.0.0 → 1.1.0
+- Version change: 1.1.0 → 1.2.0
 - Ratification Date: 2026-11-16
-- Last Amended Date: 2026-11-30
-- Modified Principles: Ninguno (todas las reglas y principios existentes de la Fase 1 permanecen intactos).
+- Last Amended Date: 2026-12-02
+- Modified Principles: Ninguno (todas las reglas, principios y la Enmienda Fase 2 existentes de Rodrigo y Jerzy permanecen intactos).
 - Added Sections:
-  * Enmienda Fase 2 - Agente Conversacional y RAG (Jerzy) (4 reglas obligatorias para PixAI / PixelOrbe, anclaje SQLite + RAG, confirmación explícita de pedidos e intangibilidad de archivos de Fase 1).
+  * Enmienda Fase 3 - Servicios Externos, Bot de Telegram y E2E (Alisson) (7 reglas obligatorias para resiliencia del bot, aislamiento de secretos, contrato de tools externas, alcance acotado de archivos, inmutabilidad de tools_db.py, moneda USD/PEN referencial e idioma español).
 - Removed Sections: Ninguna.
 - Follow-up TODOs: Ninguno.
 -->
@@ -94,6 +94,18 @@ Las siguientes reglas son obligatorias para el desarrollo e integración del age
 3. **Confirmación explícita previa al registro de pedidos**: Antes de llamar a `registrar_pedido`, el agente SIEMPRE DEBE pedir confirmación explícita al cliente mostrando el resumen completo (cliente, producto, cantidad, precio unitario y total) y esperar su respuesta afirmativa.
 4. **Protección e intangibilidad de la Fase 1**: Ningún archivo de la Fase 1 (`database.py`, `init_db.py`, `tools_db.py`, `generar_fichas.py`, `tests/` de Rodrigo ni `specs/001-capa-datos-pixelorbe/`) DEBE modificarse ni romperse.
 
+## Enmienda Fase 3 - Servicios Externos, Bot de Telegram y E2E (Alisson)
+
+Las siguientes reglas son obligatorias para el desarrollo e integración de los servicios externos, el bot de Telegram y las pruebas de extremo a extremo en la Fase 3, manteniendo intactas todas las reglas existentes de Rodrigo (Fase 1) y Jerzy (Fase 2):
+
+1. **Resiliencia y observabilidad del bot de Telegram**: El bot de Telegram (`bot.py`) NUNCA DEBE fallar sin control ni quedarse en silencio ante errores; toda excepción o falla DEBE registrarse en los logs de la aplicación y el usuario DEBE recibir una respuesta clara y amable en el chat.
+2. **Aislamiento estricto de credenciales y secretos**: Todas las claves y credenciales de LLM, Telegram y SMTP DEBEN residir únicamente en el archivo local `.env` y NUNCA DEBEN aparecer en el código fuente, logs, prompts, capturas de pantalla ni en Git.
+3. **Contrato robusto de nuevas tools**: Todas las tools nuevas implementadas en `tools_ext.py` DEBEN devolver siempre un valor de tipo `str` y capturar internamente cualquier excepción, sin propagar errores hacia `agent.py` ni `bot.py`.
+4. **Alcance estricto de archivos modificables**: En la Fase 3 solo se DEBEN crear o modificar `tools_ext.py`, `bot.py`, `tests/test_tools_ext.py`, `tests/test_e2e.py` y realizar únicamente cambios mínimos estrictamente necesarios en `agent.py` (como el registro de nuevas herramientas en `TOOLS`/`FUNCS` y ajustes mínimos requeridos en el prompt o integración).
+5. **Inmutabilidad de las herramientas base de datos**: Las cuatro tools base definidas en `tools_db.py` (`consultar_stock`, `consultar_precio`, `registrar_pedido`, `listar_pedidos`) son inmutables y NO DEBEN modificarse ni alterarse.
+6. **Moneda base USD y referencia en PEN**: Todos los precios base de productos y pedidos se mantienen estrictamente en dólares estadounidenses (`USD`); cualquier monto expresado en soles peruanos (`PEN`) es únicamente referencial y pertenece a las capas superiores (`tools_ext.py`, presentación del agente o `bot.py`).
+7. **Idioma español obligatorio en código y documentación**: Todo el código nuevo o modificado, así como sus comentarios y docstrings, DEBE estar redactado en español.
+
 ## Governance
 
 - **Supremacía Constitucional**: Este documento de constitución gobierna todos los procesos técnicos, de arquitectura y de colaboración del proyecto PixelOrbe. Prevalece sobre cualquier acuerdo informal o convención individual no documentada.
@@ -104,4 +116,4 @@ Las siguientes reglas son obligatorias para el desarrollo e integración del age
   - `PATCH` (0.0.X): Correcciones ortográficas, precisiones de redacción o aclaraciones no semánticas.
 - **Supervisión de Cumplimiento**: En cada relevo y antes de fusionar a la rama principal `main`, se revisará el cumplimiento de cada una de las 20 reglas estipuladas.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-16 | **Last Amended**: 2026-11-30
+**Version**: 1.2.0 | **Ratified**: 2026-11-16 | **Last Amended**: 2026-12-02
