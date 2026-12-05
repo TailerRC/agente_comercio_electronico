@@ -10,16 +10,16 @@
 
 El proyecto está diseñado bajo un modelo de relevos secuenciales con responsabilidades delimitadas:
 
-1. **Parte 1 (Rodrigo) — Base de Datos, Tools y Catálogo**:
+1. **Parte 1 — Base de Datos, Tools y Catálogo**:
    - Diseño del esquema relacional en SQLite e inicialización (`init_db.py`).
    - Implementación de las tools del contrato (`tools_db.py`).
    - Generación de las 48 fichas técnicas Markdown en `data/docs/` (`generar_fichas.py`).
    - Suite de pruebas unitarias automatizadas (`tests/test_tools_db.py`).
-2. **Parte 2 (Jerzy) — Agente Conversacional, RAG y Corpus**:
+2. **Parte 2 — Agente Conversacional, RAG y Corpus**:
    - Ingesta y vectorización del corpus documental en ChromaDB (`rag.py`, `ingest.py`).
    - Estructuración del agente LLM con function calling y memoria por sesión (`agent.py`).
    - Métricas y evaluación RAG (`evaluar_rag.py`).
-3. **Parte 3 (Alisson) — Servicios Externos, Bot de Telegram y E2E**:
+3. **Parte 3 — Servicios Externos, Bot de Telegram y E2E**:
    - Integración de API de tipo de cambio y servicio de correo SMTP (`tools_ext.py`).
    - Conexión del agente a Telegram (`bot.py`).
    - Pruebas de integración de extremo a extremo (`tests/test_e2e.py`).
@@ -57,7 +57,7 @@ cp .env.example .env
 
 ---
 
-## 🚀 Puesta en Marcha de la Capa de Datos (Parte 1 - Rodrigo)
+## 🚀 Puesta en Marcha de la Capa de Datos
 
 ### 1. Inicialización de la Base de Datos SQLite
 Para crear la base de datos `data/tienda.db` con el catálogo inicial de 48 productos distribuidos en 6 categorías (9 de ellos agotados):
@@ -105,7 +105,7 @@ python -c "import tools_db as t; print(t.consultar_stock('ideapad')); print(t.co
 
 ---
 
-## Fase 2 — Agente Conversacional PixAI y Sistema RAG (Jerzy)
+## Fase 2 — Agente Conversacional PixAI y Sistema RAG
 
 ### 1. Ingesta del Corpus Documental (`ingest.py`)
 Lee todos los archivos `.md` en `data/docs/` (48 fichas técnicas + 4 políticas: `garantias.md`, `devoluciones.md`, `envios_pagos.md`, `faq.md`), los segmenta por encabezados `##` (o por tamaño fijo de caracteres con `--modo fijo`), genera embeddings locales con `sentence-transformers` (`paraphrase-multilingual-MiniLM-L12-v2`) y los indexa en `chroma_db/` con metadatos `{"fuente", "categoria", "seccion"}`.
@@ -137,7 +137,7 @@ python agent.py
 - Convierte automáticamente marcas temporales UTC de SQLite al huso horario **America/Lima (UTC-5)** al presentar fechas de pedidos al usuario.
 - Comandos interactivos disponibles en consola: `/reset` (reinicia el historial de la sesión) y `/salir` (finaliza la ejecución).
 
-### 4. Contrato de Integración para Fase 3 (Alisson — `bot.py` y `tools_ext.py`)
+### 4. Contrato de Integración para Fase 3
 - **`agent.responder(chat_id: str | int, mensaje_usuario: str) -> str`**: Punto de entrada único para el bot de Telegram. Mantiene historial independiente en memoria por `chat_id` (ventana deslizante de hasta `16` mensajes preservando siempre el `system` prompt) y ejecuta hasta `5` iteraciones de tool-calling sin propagar excepciones.
 - **`agent.precargar_rag() -> bool`** *(opcional al inicio de `bot.py`)*: Precarga el modelo de embeddings y la colección de ChromaDB al arrancar el bot.
 - **`agent.limpiar_historial(chat_id: str | int) -> None`**: Permite implementar `/start` o `/reset` en Telegram.
@@ -152,7 +152,7 @@ pytest -q
 
 ---
 
-## Fase 3 — Servicios Externos y Bot de Telegram (Alisson)
+## Fase 3 — Servicios Externos y Bot de Telegram
 
 ### 1. Capacidades Incorporadas en Fase 3
 - **Conversión referencial a PEN (`tools_ext.py`)**: mediante `tipo_de_cambio()`, consulta la tasa vigente desde `USD` hacia `PEN` (con timeout de 5 s y caché en memoria). Los precios oficiales se mantienen siempre en `USD` y el bot muestra la tasa aplicada (`1 USD = X PEN`) junto al equivalente referencial en `S/`.
